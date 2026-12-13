@@ -5,15 +5,14 @@
 
 export * from './types';
 export * from './prompts/types';
-export * from './prompts/builder';
+export type { AIPromptBuilderOptions } from './prompts/builder';
 export * from './memory-store';
-export * from './context';
-export * from './staging';
+export { DEFAULT_SYSTEM_PROMPT, estimateTokens } from './context';
 export * from './openai-provider';
 export * from './openai-responses-provider';
-export * from './design-presets';
+export type { AIDesignPaletteName, AIDesignTone, AITextRole } from './design-presets';
 export * from './placement';
-export * from './partial-json-stream';
-export * from './structured-layout-tool';
+export { extractCompletedArrayObjects, extractCompletedTopLevelValue } from './partial-json-stream';
+export type { StructuredLayoutKind } from './structured-layout-tool';
 export * from './builtin-tools';
 export * from './client';
