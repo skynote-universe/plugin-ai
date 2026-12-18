@@ -56,29 +56,29 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
               palette: 'blueprint',
               layout: 'flow-horizontal',
               nodes: [
-                { ref: 'box', nodeType: 'frame', text: '审批流程', width: 700, height: 260, tone: 'surface' },
+                { ref: 'box', node_type: 'frame', text: '审批流程', width: 700, height: 260, tone: 'surface' },
                 {
                   ref: 's1',
-                  nodeType: 'shape',
+                  node_type: 'shape',
                   geometry: 'ellipse',
                   text: '提交申请',
-                  parentRef: 'box',
+                  parent_ref: 'box',
                   tone: 'primary'
                 },
                 {
                   ref: 's2',
-                  nodeType: 'shape',
+                  node_type: 'shape',
                   geometry: 'diamond',
                   text: '主管审核',
-                  parentRef: 'box',
+                  parent_ref: 'box',
                   tone: 'warning'
                 },
                 {
                   ref: 's3',
-                  nodeType: 'shape',
+                  node_type: 'shape',
                   geometry: 'rectangle',
                   text: '归档完成',
-                  parentRef: 'box',
+                  parent_ref: 'box',
                   tone: 'success'
                 }
               ],
@@ -122,8 +122,8 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
         text: '',
         finishReason: 'tool_calls',
         toolCalls: [
-          { id: 'tc_s', name: 'search_nodes', argumentsJson: JSON.stringify({ query: '审核', nodeType: 'shape' }) },
-          { id: 'tc_d', name: 'get_node_details', argumentsJson: JSON.stringify({ nodeIds: [reviewNode.id] }) }
+          { id: 'tc_s', name: 'search_nodes', argumentsJson: JSON.stringify({ query: '审核', node_type: 'shape' }) },
+          { id: 'tc_d', name: 'get_node_details', argumentsJson: JSON.stringify({ node_ids: [reviewNode.id] }) }
         ]
       }),
       () => ({
@@ -135,14 +135,14 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
             name: 'update_nodes',
             argumentsJson: JSON.stringify({
               palette: 'warm',
-              updates: [{ nodeId: reviewNode.id, text: '总监终审', tone: 'danger', fontSize: 18 }]
+              updates: [{ node_id: reviewNode.id, text: '总监终审', tone: 'danger', font_size: 18 }]
             })
           },
           {
             id: 'tc_uc',
             name: 'update_connectors',
             argumentsJson: JSON.stringify({
-              updates: [{ connectorId: connId, label: '快速流转', connectorType: 'straight' }]
+              updates: [{ connector_id: connId, label: '快速流转', connector_type: 'straight' }]
             })
           },
           {
@@ -150,7 +150,7 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
             name: 'arrange_nodes',
             argumentsJson: JSON.stringify({
               action: 'row',
-              nodeIds: shapeNodes.map((n) => n.id),
+              node_ids: shapeNodes.map((n) => n.id),
               gap: 40
             })
           }
@@ -194,7 +194,7 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
       () => ({
         text: '',
         finishReason: 'tool_calls',
-        toolCalls: [{ id: 'tc_del', name: 'delete_entities', argumentsJson: JSON.stringify({ nodeIds: [id2] }) }]
+        toolCalls: [{ id: 'tc_del', name: 'delete_entities', argumentsJson: JSON.stringify({ node_ids: [id2] }) }]
       }),
       () => ({ text: '已删除目标便签。', toolCalls: [], finishReason: 'stop' })
     ]);
@@ -392,8 +392,8 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
             name: 'create_nodes_and_connectors',
             argumentsJson: JSON.stringify({
               nodes: [
-                { ref: 's1', nodeType: 'shape', text: '非容器父节点' },
-                { ref: 'c1', nodeType: 'sticky', text: '非法子节点', parentRef: 's1' }
+                { ref: 's1', node_type: 'shape', text: '非容器父节点' },
+                { ref: 'c1', node_type: 'sticky', text: '非法子节点', parent_ref: 's1' }
               ]
             })
           },
@@ -402,8 +402,8 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
             name: 'arrange_nodes',
             argumentsJson: JSON.stringify({
               action: 'reparent',
-              nodeIds: [stickyId],
-              parentId: shapeId
+              node_ids: [stickyId],
+              parent_id: shapeId
             })
           }
         ]
@@ -449,7 +449,7 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
               nodes: [
                 {
                   ref: 'face',
-                  nodeType: 'shape',
+                  node_type: 'shape',
                   geometry: 'ellipse',
                   text: '',
                   width: 200,
@@ -474,10 +474,10 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
               id: 'tc_parts',
               name: 'create_nodes_and_connectors',
               argumentsJson: JSON.stringify({
-                anchorNodeId: stage1FaceId,
+                anchor_node_id: stage1FaceId,
                 nodes: [
                   {
-                    nodeType: 'shape',
+                    node_type: 'shape',
                     geometry: 'ellipse',
                     text: '',
                     x: -70,
@@ -487,7 +487,7 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
                     fill: '$pink'
                   },
                   {
-                    nodeType: 'shape',
+                    node_type: 'shape',
                     geometry: 'ellipse',
                     text: '',
                     x: 20,
@@ -497,7 +497,7 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
                     fill: '$pink'
                   },
                   {
-                    nodeType: 'shape',
+                    node_type: 'shape',
                     geometry: 'ellipse',
                     text: '',
                     x: -18,
@@ -522,7 +522,7 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
             {
               id: 'tc_grp',
               name: 'arrange_nodes',
-              argumentsJson: JSON.stringify({ action: 'group', nodeIds: allIds })
+              argumentsJson: JSON.stringify({ action: 'group', node_ids: allIds })
             }
           ]
         };
@@ -570,9 +570,9 @@ describe('全能核心画布工具集 (createCoreCanvasTools)', () => {
       palette: 'business',
       layout: 'flow-horizontal',
       nodes: [
-        { ref: 'a', nodeType: 'shape', geometry: 'rectangle', text: '需求分析' },
-        { ref: 'b', nodeType: 'shape', geometry: 'rectangle', text: '方案设计' },
-        { ref: 'c', nodeType: 'shape', geometry: 'rectangle', text: '开发上线' }
+        { ref: 'a', node_type: 'shape', geometry: 'rectangle', text: '需求分析' },
+        { ref: 'b', node_type: 'shape', geometry: 'rectangle', text: '方案设计' },
+        { ref: 'c', node_type: 'shape', geometry: 'rectangle', text: '开发上线' }
       ],
       connectors: [
         { from: 'a', to: 'b', label: '评审通过' },
@@ -656,7 +656,7 @@ describe('AI 操作边界', () => {
       toolCalls: [{ id: 'call', name, argumentsJson: JSON.stringify(args) }]
     };
   }
-  const make = () => call('create_nodes_and_connectors', { nodes: [{ nodeType: 'sticky', text: 'AI' }] });
+  const make = () => call('create_nodes_and_connectors', { nodes: [{ node_type: 'sticky', text: 'AI' }] });
   it('空批次不会领取手动编辑的历史凭据', () => {
     const { engine, canvas } = setup();
     engine.documentStore.createNode({ nodeType: 'sticky', x: 0, y: 0 });
@@ -706,7 +706,7 @@ describe('AI 操作边界', () => {
   });
   it('无需审批直接删除，下一轮未指定模式时恢复按需确认', async () => {
     let id = '';
-    const remove = () => call('delete_entities', { nodeIds: [id] });
+    const remove = () => call('delete_entities', { node_ids: [id] });
     const { client, engine } = setup([remove, () => ({ text: '已删除', toolCalls: [], finishReason: 'stop' }), remove]);
     const doc = engine.documentStore;
     id = doc.createNode({ nodeType: 'sticky', x: 0, y: 0 })!;
@@ -727,13 +727,15 @@ describe('AI 操作边界', () => {
   });
   it('确认删除展示全部子节点，并拒绝审批期间扩大的影响范围', async () => {
     let id = '';
-    const { client, engine } = setup([() => call('delete_entities', { nodeIds: [id] })]);
+    const { client, engine } = setup([() => call('delete_entities', { node_ids: [id] })]);
     const doc = engine.documentStore;
     id = doc.createNode({ nodeType: 'frame', x: 0, y: 0 })!;
     const append = () => doc.createNode({ nodeType: 'sticky', x: 0, y: 0, parentId: id });
     const child = append();
     let count = 0;
+    const toolStatuses: string[] = [];
     client.subscribe((event) => {
+      if (event.type === 'tool:result') toolStatuses.push(event.result.status);
       if (event.type !== 'confirm:required') return;
       count = event.confirmation.affectedCount;
       append();
@@ -741,14 +743,15 @@ describe('AI 操作边界', () => {
     });
     const result = await client.send('删除画框');
     expect(count).toBe(2);
-    expect(result.error?.code).toBe('canvas_conflict');
+    expect(toolStatuses).toEqual(['conflict']);
+    expect(result.status).toBe('completed');
     expect(doc.getView().content.nodes[child!]).toBeDefined();
   });
   it.each(['smart', 'none'] as const)('目标已变更时整批回滚 %s', async (approvalMode) => {
     let id = '';
     const { engine, client } = setup([
       make,
-      () => call('update_nodes', { updates: [{ nodeId: id, text: '覆盖' }] }),
+      () => call('update_nodes', { updates: [{ node_id: id, text: '覆盖' }] }),
       () => {
         engine.documentStore.updateNode(id, { x: 100 });
         return { text: '好', toolCalls: [], finishReason: 'stop' };
@@ -778,7 +781,7 @@ it('历史消息按钮不会误撤另一轮的 AI 操作', async () => {
           {
             id: 'create',
             name: 'create_nodes_and_connectors',
-            argumentsJson: JSON.stringify({ nodes: [{ nodeType: 'sticky', text: '新增' }] })
+            argumentsJson: JSON.stringify({ nodes: [{ node_type: 'sticky', text: '新增' }] })
           }
         ]
       };
@@ -806,7 +809,7 @@ it.each(['model', 'tool', 'total', 'drawing', 'partial'] as const)('运行时限
     const steps = Array.from({ length: 4 }, (_, i) => ({
       action: 'create_node',
       ref: 'a' + i,
-      nodeType: 'sticky',
+      node_type: 'sticky',
       text: '节点' + i
     }));
     let request: AIProviderRequest | undefined;
@@ -890,7 +893,7 @@ it('审批后只恢复剩余总时长，已消耗的时间不会重置', async (
           return {
             text: '',
             finishReason: 'tool_calls',
-            toolCalls: [{ id: 'delete', name: 'delete_entities', argumentsJson: JSON.stringify({ nodeIds: [nodeId] }) }]
+            toolCalls: [{ id: 'delete', name: 'delete_entities', argumentsJson: JSON.stringify({ node_ids: [nodeId] }) }]
           };
         }
       }
@@ -918,7 +921,7 @@ it.each([true, false])('长时间审批后批准或停止，批准=%s', async (a
       () => ({
         text: '',
         finishReason: 'tool_calls',
-        toolCalls: [{ id: 'delete', name: 'delete_entities', argumentsJson: JSON.stringify({ nodeIds: [nodeId] }) }]
+        toolCalls: [{ id: 'delete', name: 'delete_entities', argumentsJson: JSON.stringify({ node_ids: [nodeId] }) }]
       })
     ]);
     const client = new AIAgentClient({
@@ -946,10 +949,10 @@ it.each([true, false])('长时间审批后批准或停止，批准=%s', async (a
 });
 
 describe('原生绘制序列', () => {
-  const start = { action: 'create_node', ref: 'a', nodeType: 'shape', geometry: 'ellipse', text: '开始' };
-  const process = { action: 'create_node', ref: 'b', nodeType: 'shape', geometry: 'rectangle', text: '处理' };
+  const start = { action: 'create_node', ref: 'a', node_type: 'shape', geometry: 'ellipse', text: '开始' };
+  const process = { action: 'create_node', ref: 'b', node_type: 'shape', geometry: 'rectangle', text: '处理' };
   const edge = { action: 'create_connector', from: 'a', to: 'b', label: '下一步' };
-  const note = { action: 'create_node', ref: 'c', nodeType: 'sticky', text: '备注' };
+  const note = { action: 'create_node', ref: 'c', node_type: 'sticky', text: '备注' };
   function setup(steps: unknown[], mode: 'stream' | 'full' | 'disconnect' | 'length' = 'full', delay = 0) {
     const engine = createTestEngine();
     const call = { id: 'sequence', name: 'draw_sequence', argumentsJson: JSON.stringify({ steps }) };
@@ -1039,12 +1042,22 @@ describe('原生绘制序列', () => {
     expect(snapshots).toEqual(['shape|0', 'shape,shape|0']);
     expect((await client.undoLastRun()).ok).toBe(true);
   });
-  it.each(['stream', 'full'] as const)('拒绝未注册图元并保留前一步 %s', async (mode) => {
-    const { client, snapshots } = setup([start, { ...process, nodeType: 'rect' }, note], mode);
+  it.each(['stream', 'full'] as const)('拒绝未注册图元并返回错误回执供模型处理 %s', async (mode) => {
+    const { client, snapshots } = setup([start, { ...process, node_type: 'rect' }, note], mode);
+    const toolStatuses: string[] = [];
+    client.subscribe((e) => {
+      if (e.type === 'tool:result') toolStatuses.push(e.result.status);
+    });
     const result = await client.send('非法类型');
-    expect(result.status).toBe('error');
-    expect(snapshots).toEqual(['shape|0']);
-    expect(result.appliedNodeIds).toHaveLength(1);
+    expect(result.status).toBe('completed');
+    expect(toolStatuses).toEqual([mode === 'stream' ? 'error' : 'invalid_args']);
+    if (mode === 'stream') {
+      expect(snapshots).toEqual(['shape|0']);
+      expect(result.appliedNodeIds).toHaveLength(1);
+    } else {
+      expect(snapshots).toEqual([]);
+      expect(result.appliedNodeIds).toHaveLength(0);
+    }
   });
   it('用户在绘制中撤销会停止后续写入并保留重做', async () => {
     const { client, engine, content, snapshots } = setup([start, process, edge, note], 'full', 10);
@@ -1060,12 +1073,15 @@ describe('原生绘制序列', () => {
   });
   it('端点被用户删除后不得生成悬空连线或重建端点', async () => {
     const { client, content, engine, snapshots } = setup([start, process, edge, note]);
+    const toolStatuses: string[] = [];
     client.subscribe((e) => {
+      if (e.type === 'tool:result') toolStatuses.push(e.result.status);
       if (e.type === 'applied:step' && snapshots.length === 2)
         engine.documentStore.removeEntities({ nodeIds: [e.nodeIds[0]!] }, { label: '手动删除' });
     });
     const result = await client.send('删除端点');
-    expect(result.status).toBe('error');
+    expect(result.status).toBe('completed');
+    expect(toolStatuses).toEqual(['error']);
     expect(Object.keys(content().nodes)).toHaveLength(1);
     expect(Object.keys(content().connectors)).toHaveLength(0);
     expect((await client.undoLastRun()).ok).toBe(false);

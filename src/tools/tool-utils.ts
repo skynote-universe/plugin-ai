@@ -93,15 +93,15 @@ export function extractDesignInput(raw: Record<string, unknown>, fallbackPalette
   return {
     palette: readOptionalString(raw.palette) ?? fallbackPalette,
     tone: readOptionalString(raw.tone),
-    textRole: readOptionalString(raw.textRole),
+    textRole: readOptionalString(raw.text_role),
     fill: readOptionalString(raw.fill),
     stroke: readOptionalString(raw.stroke),
-    strokeWidth: readOptionalNumber(raw.strokeWidth),
+    strokeWidth: readOptionalNumber(raw.stroke_width),
     radius: readOptionalNumber(raw.radius),
     opacity: readOptionalNumber(raw.opacity),
-    textColor: readOptionalString(raw.textColor),
-    fontSize: readOptionalNumber(raw.fontSize),
-    fontWeight: raw.fontWeight as FontWeight | undefined,
-    textAlign: raw.textAlign as TextAlign | undefined
+    textColor: readOptionalString(raw.text_color),
+    fontSize: readOptionalNumber(raw.font_size),
+    fontWeight: raw.font_weight as FontWeight | undefined,
+    textAlign: raw.text_align as TextAlign | undefined
   };
 }

@@ -1,8 +1,18 @@
 import { type ConnectorStyle, type NodeEntity, type SkyNoteEngine } from '@skynote/core';
+import { defineAITool } from '../protocol/define-tool';
 import { isValidPalette, resolveDesignStylePatch, type AIDesignPaletteName } from './design-presets';
-import { extractCompletedArrayObjects, extractCompletedTopLevelValue } from './partial-json-stream';
+import { extractCompletedArrayObjects, extractCompletedTopLevelValue } from '../runtime/partial-json-stream';
 import { findNonOverlappingCenter } from './placement';
-import { type AIToolStreamContext, type AITempRefResolver, type CanvasAITool } from './types';
+import {
+  AI_SHAPE_GEOMETRIES,
+  BATCH_LAYOUT_PROPS,
+  CONNECTOR_STYLE_PROPS,
+  DESIGN_PROPS,
+  GEOMETRY_PROPS,
+  NODE_STYLE_PROPS,
+  TEXT_STYLE_PROPS
+} from '../protocol/property-groups';
+import { type AIToolStreamContext, type AITempRefResolver, type CanvasAITool } from '../types';
 import {
   VALID_GEOMETRIES,
   VALID_CONNECTOR_TYPES,
@@ -41,8 +51,9 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
     autoIndex: 0
   });
   const supported = ['sticky', 'shape', 'free-text', 'frame', 'web-link'].filter((type) => engine.nodeTypes.has(type));
+
   function assertNode(raw: Record<string, unknown>) {
-    const type = raw.nodeType ?? 'sticky';
+    const type = raw.node_type ?? 'sticky';
     if (typeof type !== 'string' || !supported.includes(type) || !engine.nodeTypes.has(type))
       throw new Error('不支持或未注册的节点类型');
     if (typeof raw.text !== 'string') throw new Error('缺少节点文字');
@@ -61,6 +72,7 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
         throw new Error('节点尺寸或坐标无效');
     }
   }
+
   function connect(
     conn: Record<string, unknown>,
     aliasToReal: Map<string, string>,
@@ -76,8 +88,8 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
       throw new Error('连线端点已失效');
 
     const connectorType =
-      typeof conn.connectorType === 'string' && VALID_CONNECTOR_TYPES.has(conn.connectorType)
-        ? conn.connectorType
+      typeof conn.connector_type === 'string' && VALID_CONNECTOR_TYPES.has(conn.connector_type)
+        ? conn.connector_type
         : layoutMode.startsWith('flow-')
           ? 'orthogonal'
           : 'curved';
@@ -85,11 +97,11 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
     const style: ConnectorStyle = {};
     const stroke = readOptionalString(conn.stroke);
     if (stroke) style.stroke = stroke;
-    const strokeWidth = readOptionalNumber(conn.strokeWidth);
+    const strokeWidth = readOptionalNumber(conn.stroke_width);
     if (strokeWidth !== undefined) style.strokeWidth = Math.max(1, Math.min(12, strokeWidth));
     if (conn.dashed === true) style.strokeDashArray = [6, 4];
-    if (conn.startArrow !== undefined) style.startArrow = Boolean(conn.startArrow);
-    style.endArrow = conn.endArrow === undefined ? 'arrow' : Boolean(conn.endArrow);
+    if (conn.start_arrow !== undefined) style.startArrow = Boolean(conn.start_arrow);
+    style.endArrow = conn.end_arrow === undefined ? 'arrow' : Boolean(conn.end_arrow);
 
     const connId = store.createConnector({
       from: { nodeId: fromId },
@@ -104,17 +116,19 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
     }
     return [];
   }
+
   function drawingSettings(input: string | Record<string, unknown>) {
     const get = (key: string) => (typeof input === 'string' ? extractCompletedTopLevelValue(input, key) : input[key]);
     const rawPalette = get('palette');
     const palette: AIDesignPaletteName = isValidPalette(rawPalette) ? rawPalette : 'clean';
     const layoutMode = readOptionalString(get('layout')) ?? (sequence ? 'flow-vertical' : 'grid');
-    const anchorNodeId = readOptionalString(get('anchorNodeId'));
-    const coordinateMode = get('coordinateMode') === 'world' ? 'world' : 'auto';
+    const anchorNodeId = readOptionalString(get('anchor_node_id'));
+    const coordinateMode = get('coordinate_mode') === 'world' ? 'world' : 'auto';
     const gap = Math.max(12, Math.min(200, readOptionalNumber(get('gap')) ?? 48));
 
     return { palette, layoutMode, anchorNodeId, coordinateMode, gap };
   }
+
   function drawItems(
     state: StreamCreateState,
     partialArgsJson: string | Record<string, unknown>,
@@ -161,14 +175,14 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
         if (
           raw.action !== 'create_node' ||
           !ref ||
-          !raw.nodeType ||
+          !raw.node_type ||
           state.aliasToReal.has(ref) ||
-          raw.parentRef !== undefined
+          raw.parent_ref !== undefined
         )
           throw new Error('节点类型、动作或引用无效');
       }
       assertNode(raw);
-      const nodeType = readOptionalString(raw.nodeType) ?? 'sticky';
+      const nodeType = readOptionalString(raw.node_type) ?? 'sticky';
       const geometry =
         nodeType === 'shape' && typeof raw.geometry === 'string' && VALID_GEOMETRIES.has(raw.geometry)
           ? raw.geometry
@@ -179,7 +193,7 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
       const text = typeof raw.text === 'string' ? raw.text : '';
       const url = readOptionalString(raw.url);
       const alias = readOptionalString(raw.ref);
-      const parentRef = readOptionalString(raw.parentRef);
+      const parentRef = readOptionalString(raw.parent_ref);
       const rawX = readOptionalNumber(raw.x);
       const rawY = readOptionalNumber(raw.y);
       const design = resolveDesignStylePatch(extractDesignInput(raw, palette), palette);
@@ -267,9 +281,10 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
       }
     }
   }
+
   const streamHooks: Pick<CanvasAITool, 'streamArrayKey' | 'streamOptionKeys' | 'onStreamArgs' | 'clearStream'> = {
     streamArrayKey: sequence ? 'steps' : 'nodes',
-    streamOptionKeys: ['layout', 'palette', 'anchorNodeId', 'coordinateMode', 'gap'],
+    streamOptionKeys: ['layout', 'palette', 'anchor_node_id', 'coordinate_mode', 'gap'],
     clearStream(id) {
       streamCreateStates.delete(id);
     },
@@ -284,46 +299,42 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
       );
     }
   };
-  if (sequence)
-    return {
+
+  if (sequence) {
+    return defineAITool({
       ...streamHooks,
       name: 'draw_sequence',
       readOnly: false,
       description:
-        '按顺序绘制流程图，每步创建一个原生节点或一条连线。节点须提供唯一 ref、nodeType、text。连线 from/to 仅引用前面已创建的 ref。默认垂直排列。',
-      inputSchema: {
-        type: 'object',
-        required: ['steps'],
-        properties: {
-          steps: {
-            type: 'array',
-            minItems: 1,
-            maxItems: 100,
-            items: {
-              type: 'object',
-              required: ['action'],
-              properties: {
-                action: { type: 'string', enum: ['create_node', 'create_connector'] },
-                ref: { type: 'string' },
-                nodeType: { type: 'string', enum: supported },
-                geometry: { type: 'string', enum: [...VALID_GEOMETRIES] },
-                text: { type: 'string' },
-                x: { type: 'number' },
-                y: { type: 'number' },
-                from: { type: 'string' },
-                to: { type: 'string' },
-                label: { type: 'string' },
-                url: { type: 'string' }
-              }
+        '按顺序绘制流程图，每步创建一个原生节点或一条连线。节点须提供唯一 ref、node_type、text。连线 from/to 仅引用前面已创建的 ref。默认垂直排列，布局参数请写在 steps 之前。',
+      params: {
+        ...BATCH_LAYOUT_PROPS,
+        steps: {
+          type: 'array',
+          required: true,
+          minItems: 1,
+          maxItems: 100,
+          description: '按顺序执行的创建节点/连线步骤列表（1 到 100 步）',
+          items: {
+            type: 'object',
+            properties: {
+              action: { type: 'string', required: true, enum: ['create_node', 'create_connector'] },
+              ref: { type: 'string', description: 'create_node 时的唯一临时引用名' },
+              node_type: { type: 'string', enum: supported, description: '节点类型' },
+              geometry: { type: 'string', enum: AI_SHAPE_GEOMETRIES, description: '仅 node_type="shape" 时有效' },
+              text: { type: 'string', description: '节点文本内容' },
+              url: { type: 'string', description: '仅 node_type="web-link" 时的网页链接地址' },
+              ...GEOMETRY_PROPS,
+              ...DESIGN_PROPS,
+              ...NODE_STYLE_PROPS,
+              ...TEXT_STYLE_PROPS,
+              from: { type: 'string', description: 'create_connector 时的起点 ref' },
+              to: { type: 'string', description: 'create_connector 时的终点 ref' },
+              label: { type: 'string', description: '连线中间显示的文字标注' },
+              ...CONNECTOR_STYLE_PROPS
             }
           }
         }
-      },
-      validate(args) {
-        const steps = (args as { steps?: unknown } | null)?.steps;
-        return Array.isArray(steps) && steps.length > 0 && steps.length <= 100
-          ? { ok: true }
-          : { ok: false, reason: '需要 1 到 100 个绘制步骤' };
       },
       async execute(args, ctx) {
         const steps = args.steps as Record<string, unknown>[];
@@ -364,125 +375,73 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
         }
         return { status: 'ok', summary: '流程图共 ' + steps.length + ' 步' };
       }
-    };
+    });
+  }
 
-  const createNodesAndConnectorsTool: CanvasAITool = {
+  return defineAITool({
+    ...streamHooks,
     name: 'create_nodes_and_connectors',
     description:
-      '暂存批量创建画布节点（支持 sticky/shape/free-text/frame/web-link）与连线。支持语义色板 (palette/tone/textRole)、自定义样式、嵌套进画框 (parentRef) 与自动排版 (grid/row/column/flow-horizontal/flow-vertical)。',
+      '暂存批量创建画布节点（支持 sticky/shape/free-text/frame/web-link）与连线。支持语义色板 (palette/tone/text_role)、自定义样式、嵌套进画框 (parent_ref) 与自动排版 (grid/row/column/flow-horizontal/flow-vertical)。',
     readOnly: false,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        palette: {
-          type: 'string',
-          enum: ['clean', 'business', 'blueprint', 'warm', 'dark'],
-          description: '本批创意设计的默认主题色板，默认 clean'
-        },
-        layout: {
-          type: 'string',
-          enum: ['grid', 'row', 'column', 'flow-horizontal', 'flow-vertical'],
-          description: '未显式指定 x/y 时的自动排布方式，默认 grid'
-        },
-        anchorNodeId: {
-          type: 'string',
-          description: '可选：分阶段作画叠放部件时，以某个已有节点的中心点作为相对坐标 (0,0) 原点（不触发自动避让推开）'
-        },
-        coordinateMode: {
-          type: 'string',
-          enum: ['auto', 'world'],
-          description: '坐标模式：auto(默认，相对安全空位或锚点偏移)；world(显式 x/y 直接作为画布绝对世界坐标)'
-        },
-        gap: { type: 'number', description: '自动排布间距（像素，默认 48）' },
-        nodes: {
-          type: 'array',
-          description: '待创建节点列表（最多 100 个）',
-          items: {
-            type: 'object',
-            properties: {
-              ref: { type: 'string', description: '本批内自定义临时引用名，供 connectors 或子节点 parentRef 关联' },
-              nodeType: {
-                type: 'string',
-                enum: supported,
-                description: '节点类型，默认 sticky'
-              },
-              geometry: {
-                type: 'string',
-                enum: ['rectangle', 'ellipse', 'diamond', 'triangle', 'star'],
-                description: '仅 nodeType="shape" 时有效，默认 rectangle'
-              },
-              text: {
-                type: 'string',
-                description: '节点文本内容（frame 为标题，shape 为标签，sticky/free-text 为正文）'
-              },
-              url: { type: 'string', description: '仅 nodeType="web-link" 时的网页链接地址' },
-              parentRef: { type: 'string', description: '可选：所属 frame 的 ref 或已有真实 frame ID' },
-              x: { type: 'number', description: '可选：相对画布或父容器的显式 X 偏移（缺省自动排布）' },
-              y: { type: 'number', description: '可选：相对画布或父容器的显式 Y 偏移（缺省自动排布）' },
-              width: { type: 'number', description: '可选：显式宽度' },
-              height: { type: 'number', description: '可选：显式高度' },
-              tone: {
-                type: 'string',
-                enum: ['primary', 'secondary', 'accent', 'success', 'warning', 'danger', 'neutral', 'surface'],
-                description: '语义色板角色，自动赋予协调的填充/描边/文字色'
-              },
-              textRole: {
-                type: 'string',
-                enum: ['hero', 'heading', 'subheading', 'body', 'caption'],
-                description: '排版字号与字重角色'
-              },
-              fill: { type: 'string' },
-              stroke: { type: 'string' },
-              strokeWidth: { type: 'number' },
-              radius: { type: 'number' },
-              opacity: { type: 'number' },
-              textColor: { type: 'string' },
-              fontSize: { type: 'number' },
-              fontWeight: { type: 'string', enum: ['normal', 'bold'] },
-              textAlign: { type: 'string', enum: ['left', 'center', 'right'] }
+    params: {
+      ...BATCH_LAYOUT_PROPS,
+      nodes: {
+        type: 'array',
+        required: true,
+        minItems: 1,
+        maxItems: 100,
+        description: '待创建节点列表（1 到 100 个）',
+        items: {
+          type: 'object',
+          properties: {
+            ref: { type: 'string', description: '本批内自定义临时引用名，供 connectors 或子节点 parent_ref 关联' },
+            node_type: {
+              type: 'string',
+              enum: supported,
+              description: '节点类型，默认 sticky'
             },
-            required: ['text']
-          }
-        },
-        connectors: {
-          type: 'array',
-          description: '可选连线列表（from/to 可引用本批节点的 ref 或已有真实节点 ID）',
-          items: {
-            type: 'object',
-            properties: {
-              from: { type: 'string' },
-              to: { type: 'string' },
-              label: { type: 'string', description: '连线中间显示的文字标注' },
-              connectorType: { type: 'string', enum: ['straight', 'orthogonal', 'curved'] },
-              stroke: { type: 'string' },
-              strokeWidth: { type: 'number' },
-              dashed: { type: 'boolean' },
-              startArrow: { type: 'boolean' },
-              endArrow: { type: 'boolean' }
+            geometry: {
+              type: 'string',
+              enum: AI_SHAPE_GEOMETRIES,
+              description: '仅 node_type="shape" 时有效，默认 rectangle'
             },
-            required: ['from', 'to']
+            text: {
+              type: 'string',
+              required: true,
+              description: '节点文本内容（frame 为标题，shape 为标签，sticky/free-text 为正文）'
+            },
+            url: { type: 'string', description: '仅 node_type="web-link" 时的网页链接地址' },
+            parent_ref: { type: 'string', description: '可选：所属 frame 的 ref 或已有真实 frame ID' },
+            ...GEOMETRY_PROPS,
+            ...DESIGN_PROPS,
+            ...NODE_STYLE_PROPS,
+            ...TEXT_STYLE_PROPS
           }
         }
       },
-      required: ['nodes'],
-      additionalProperties: false
+      connectors: {
+        type: 'array',
+        description: '可选连线列表（from/to 可引用本批节点的 ref 或已有真实节点 ID）',
+        items: {
+          type: 'object',
+          properties: {
+            from: { type: 'string', required: true },
+            to: { type: 'string', required: true },
+            label: { type: 'string', description: '连线中间显示的文字标注' },
+            ...CONNECTOR_STYLE_PROPS
+          }
+        }
+      }
     },
-    validate(args) {
-      if (!args || typeof args !== 'object') return { ok: false, reason: '参数必须为对象' };
-      const nodes = (args as { nodes?: unknown }).nodes;
-      if (!Array.isArray(nodes) || nodes.length === 0) return { ok: false, reason: 'nodes 必须为非空数组' };
-      if (nodes.length > 100) return { ok: false, reason: '单次最多创建 100 个节点' };
-      return { ok: true };
-    },
-    ...streamHooks,
     async execute(args, ctx) {
       const streamState = ctx.toolCallId ? streamCreateStates.get(ctx.toolCallId) : undefined;
       if (ctx.toolCallId) streamCreateStates.delete(ctx.toolCallId);
 
       const palette: AIDesignPaletteName = isValidPalette(args.palette) ? args.palette : 'clean';
       const layoutMode = readOptionalString(args.layout) ?? 'grid';
-      const anchorNodeId = readOptionalString(args.anchorNodeId);
-      const coordinateMode = args.coordinateMode === 'world' ? 'world' : 'auto';
+      const anchorNodeId = readOptionalString(args.anchor_node_id);
+      const coordinateMode = args.coordinate_mode === 'world' ? 'world' : 'auto';
       const gap = Math.max(12, Math.min(200, readOptionalNumber(args.gap) ?? 48));
       const rawNodes = args.nodes as readonly Record<string, unknown>[];
       const rawConnectors = Array.isArray(args.connectors)
@@ -492,7 +451,7 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
       const items = rawNodes.map((raw) => {
         assertNode(raw);
         const tempRef = ctx.allocateTempRef('node');
-        const nodeType = readOptionalString(raw.nodeType) ?? 'sticky';
+        const nodeType = readOptionalString(raw.node_type) ?? 'sticky';
         const geometry =
           nodeType === 'shape' && typeof raw.geometry === 'string' && VALID_GEOMETRIES.has(raw.geometry)
             ? raw.geometry
@@ -506,7 +465,7 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
           geometry,
           text: typeof raw.text === 'string' ? raw.text : '',
           url: readOptionalString(raw.url),
-          parentRef: readOptionalString(raw.parentRef),
+          parentRef: readOptionalString(raw.parent_ref),
           x: readOptionalNumber(raw.x),
           y: readOptionalNumber(raw.y),
           width: readOptionalNumber(raw.width) ?? defSize.width,
@@ -516,19 +475,19 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
         };
       });
 
-      // 严格校验 parentRef：仅允许嵌套进声明了 acceptsChildren 的容器节点（如 frame），禁止给非容器节点加子节点
+      // 严格校验 parent_ref：仅允许嵌套进声明了 acceptsChildren 的容器节点（如 frame）
       const aliasToItem = new Map(items.map((it) => [it.alias, it]));
       for (const item of items) {
         if (!item.parentRef) continue;
         const batchParent = aliasToItem.get(item.parentRef);
         if (batchParent) {
           if (batchParent.alias === item.alias) {
-            return { status: 'invalid_args', summary: `节点 "${item.alias}" 不能将自身设为 parentRef` };
+            return { status: 'invalid_args', summary: `节点 "${item.alias}" 不能将自身设为 parent_ref` };
           }
           if (!canNodeTypeAcceptChildren(engine, batchParent.nodeType)) {
             return {
               status: 'invalid_args',
-              summary: `节点 "${batchParent.alias}" (${batchParent.nodeType}) 不是容器节点，不支持嵌套子节点；请改用 nodeType="frame" 作为父容器，或省略 parentRef 并列摆放。`
+              summary: `节点 "${batchParent.alias}" (${batchParent.nodeType}) 不是容器节点，不支持嵌套子节点；请改用 node_type="frame" 作为父容器，或省略 parent_ref 并列摆放。`
             };
           }
         } else if (!ctx.hasTempRef(item.parentRef)) {
@@ -539,19 +498,17 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
           if (!canNodeAcceptChildren(engine, item.parentRef)) {
             return {
               status: 'invalid_args',
-              summary: `已有节点 ${item.parentRef} (${existingParent.nodeType}) 不是容器节点，不支持添加子节点；仅 frame 等容器节点可作为 parentRef。`
+              summary: `已有节点 ${item.parentRef} (${existingParent.nodeType}) 不是容器节点，不支持添加子节点；仅 frame 等容器节点可作为 parent_ref。`
             };
           }
         }
       }
 
-      // 共享本次批量创建的闭包状态，供一次性 apply 与渐进微步 progressiveSteps 共用
       let computedOrigin: { x: number; y: number } | null = streamState?.origin ?? null;
       let rootPositions: Map<string, { x: number; y: number }> | null = null;
       const aliasToReal = new Map<string, string>(streamState?.aliasToReal);
       const childCursor = new Map<string, number>(streamState?.childCursor);
 
-      // 补齐流式已绘制节点的 alias -> realId 映射（供后续连线或剩余子节点引用）
       const alreadyEmittedIds: string[] = [];
       if (streamState) {
         items.forEach((item, idx) => {
@@ -659,7 +616,6 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
         const rawParentId = item.parentRef
           ? (aliasToReal.get(item.parentRef) ?? resolver.resolve(item.parentRef))
           : undefined;
-        // 落盘前再次守卫：确保只有合法容器才作为 parentId
         const parentId = rawParentId && canNodeAcceptChildren(engine, rawParentId) ? rawParentId : undefined;
 
         if (item.parentRef && !parentId) throw new Error('父容器已失效');
@@ -760,7 +716,5 @@ export function createNodesTool(engine: SkyNoteEngine, sequence = false): Canvas
         totalCount: items.length
       };
     }
-  };
-
-  return createNodesAndConnectorsTool;
+  });
 }

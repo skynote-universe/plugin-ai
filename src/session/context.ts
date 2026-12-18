@@ -3,9 +3,9 @@
  * @description 三段式前缀稳定消息拼装、Token 预算估算、工具回执截断与高水位检查点压缩判断
  */
 
-import type { AICompactionCheckpoint, AIModelMessage, AISessionMessage, AIToolDescriptor, AIToolResult } from './types';
+import type { AICompactionCheckpoint, AIModelMessage, AISessionMessage, AIToolDescriptor, AIToolResult } from '../types';
 
-export { DEFAULT_SYSTEM_PROMPT } from './prompts/defaults';
+export { DEFAULT_SYSTEM_PROMPT } from '../prompts/defaults';
 
 /**
  * 按工具名字典序稳定排序工具描述，避免请求间顺序漂移导致前缀缓存失效。

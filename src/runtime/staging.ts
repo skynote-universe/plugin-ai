@@ -9,7 +9,7 @@ import type {
   AIPlanSummaryItem,
   AIStagedOperation,
   AITempRefResolver
-} from './types';
+} from '../types';
 
 export class AIPlanBuffer {
   private readonly operations: AIStagedOperation[] = [];

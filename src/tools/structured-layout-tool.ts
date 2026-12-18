@@ -6,6 +6,7 @@
  */
 
 import type { ConnectorStyle, NodeEntity, SkyNoteEngine } from '@skynote/core';
+import { defineAITool } from '../protocol/define-tool';
 import {
   isValidPalette,
   isValidTone,
@@ -14,11 +15,11 @@ import {
   type AIDesignTone
 } from './design-presets';
 import { findNonOverlappingCenter } from './placement';
-import type { AITempRefResolver, CanvasAITool } from './types';
+import { AI_DESIGN_PALETTES, AI_DESIGN_TONES } from '../protocol/property-groups';
+import type { AITempRefResolver, CanvasAITool } from '../types';
 
 export type StructuredLayoutKind = 'kanban' | 'quadrant' | 'architecture' | 'swimlane' | 'slides';
 
-const VALID_KINDS = new Set<StructuredLayoutKind>(['kanban', 'quadrant', 'architecture', 'swimlane', 'slides']);
 const VALID_ITEM_TYPES = new Set(['sticky', 'shape', 'free-text']);
 const VALID_GEOMETRIES = new Set(['rectangle', 'ellipse', 'diamond']);
 const DEFAULT_SECTION_TONES: readonly AIDesignTone[] = [
@@ -72,90 +73,68 @@ function buildConnectorLabelBlocks(
 export function createStructuredLayoutTool(engine: SkyNoteEngine): CanvasAITool {
   const store = engine.documentStore;
 
-  return {
+  return defineAITool({
     name: 'create_structured_layout',
     description:
       '声明式创意复合布局工具：需要统一布局时创建多区画框结构，等待完整参数后逐步执行，支持 kanban(多列看板)、quadrant(2x2四象限)、architecture(分层架构图)、swimlane(泳道流程图) 与 slides(多页演示画板)，并支持跨区语义连线。',
     readOnly: false,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        kind: {
-          type: 'string',
-          enum: ['kanban', 'quadrant', 'architecture', 'swimlane', 'slides'],
-          description: '复合创意布局类型'
-        },
-        title: { type: 'string', description: '可选：整体顶层大标题' },
-        palette: {
-          type: 'string',
-          enum: ['clean', 'business', 'blueprint', 'warm', 'dark'],
-          description: '整体设计主题色板，默认 clean'
-        },
-        sections: {
-          type: 'array',
-          description: '分区列表（看板列 / 四象限 / 架构层级 / 泳道 / 演示页），最多 12 个分区',
-          items: {
-            type: 'object',
-            properties: {
-              ref: { type: 'string', description: '分区临时引用 ID（可选）' },
-              title: { type: 'string', description: '分区画框标题' },
-              tone: {
-                type: 'string',
-                enum: ['primary', 'secondary', 'accent', 'success', 'warning', 'danger', 'neutral', 'surface']
-              },
+    params: {
+      kind: {
+        type: 'string',
+        required: true,
+        enum: ['kanban', 'quadrant', 'architecture', 'swimlane', 'slides'],
+        description: '复合创意布局类型'
+      },
+      title: { type: 'string', description: '可选：整体顶层大标题' },
+      palette: {
+        type: 'string',
+        enum: AI_DESIGN_PALETTES,
+        description: '整体设计主题色板，默认 clean'
+      },
+      sections: {
+        type: 'array',
+        required: true,
+        minItems: 1,
+        maxItems: 12,
+        description: '分区列表（看板列 / 四象限 / 架构层级 / 泳道 / 演示页），最多 12 个分区',
+        items: {
+          type: 'object',
+          properties: {
+            ref: { type: 'string', description: '分区临时引用 ID（可选）' },
+            title: { type: 'string', required: true, description: '分区画框标题' },
+            tone: { type: 'string', enum: AI_DESIGN_TONES },
+            items: {
+              type: 'array',
+              required: true,
+              maxItems: 24,
+              description: '该分区内的卡片或步骤节点列表（最多 24 个）',
               items: {
-                type: 'array',
-                description: '该分区内的卡片或步骤节点列表',
-                items: {
-                  type: 'object',
-                  properties: {
-                    ref: { type: 'string', description: '节点临时引用 ID，供 connections 引用' },
-                    text: { type: 'string', description: '卡片或步骤正文' },
-                    nodeType: { type: 'string', enum: ['sticky', 'shape', 'free-text'] },
-                    geometry: { type: 'string', enum: ['rectangle', 'ellipse', 'diamond'] },
-                    tone: {
-                      type: 'string',
-                      enum: ['primary', 'secondary', 'accent', 'success', 'warning', 'danger', 'neutral', 'surface']
-                    }
-                  },
-                  required: ['text']
+                type: 'object',
+                properties: {
+                  ref: { type: 'string', description: '节点临时引用 ID，供 connections 引用' },
+                  text: { type: 'string', required: true, description: '卡片或步骤正文' },
+                  node_type: { type: 'string', enum: ['sticky', 'shape', 'free-text'] },
+                  geometry: { type: 'string', enum: ['rectangle', 'ellipse', 'diamond'] },
+                  tone: { type: 'string', enum: AI_DESIGN_TONES }
                 }
               }
-            },
-            required: ['title', 'items']
-          }
-        },
-        connections: {
-          type: 'array',
-          description: '可选：节点或分区之间的连线（from/to 引用本批 ref 或已有节点 ID）',
-          items: {
-            type: 'object',
-            properties: {
-              from: { type: 'string' },
-              to: { type: 'string' },
-              label: { type: 'string' },
-              dashed: { type: 'boolean' }
-            },
-            required: ['from', 'to']
+            }
           }
         }
       },
-      required: ['kind', 'sections'],
-      additionalProperties: false
-    },
-    validate(args) {
-      if (!args || typeof args !== 'object') return { ok: false, reason: '参数必须为对象' };
-      const { kind, sections } = args as { kind?: unknown; sections?: unknown };
-      if (typeof kind !== 'string' || !VALID_KINDS.has(kind as StructuredLayoutKind)) {
-        return { ok: false, reason: 'kind 必须为 kanban / quadrant / architecture / swimlane / slides 之一' };
+      connections: {
+        type: 'array',
+        description: '可选：节点或分区之间的连线（from/to 引用本批 ref 或已有节点 ID）',
+        items: {
+          type: 'object',
+          properties: {
+            from: { type: 'string', required: true },
+            to: { type: 'string', required: true },
+            label: { type: 'string' },
+            dashed: { type: 'boolean' }
+          }
+        }
       }
-      if (!Array.isArray(sections) || sections.length === 0) {
-        return { ok: false, reason: 'sections 必须为非空数组' };
-      }
-      if (sections.length > 12) {
-        return { ok: false, reason: '单次复合布局最多支持 12 个分区' };
-      }
-      return { ok: true };
     },
     async execute(args, ctx) {
       const kind = args.kind as StructuredLayoutKind;
@@ -175,7 +154,7 @@ export function createStructuredLayoutTool(engine: SkyNoteEngine): CanvasAITool 
         const defaultNodeType = kind === 'architecture' || kind === 'swimlane' ? 'shape' : 'sticky';
         const items: ParsedLayoutItem[] = rawItems.slice(0, 24).map((rawItem) => {
           const itemRef = ctx.allocateTempRef('item');
-          const rawType = readStr(rawItem.nodeType);
+          const rawType = readStr(rawItem.node_type);
           const nodeType = rawType && VALID_ITEM_TYPES.has(rawType) ? rawType : defaultNodeType;
           const rawGeom = readStr(rawItem.geometry);
           const geometry =
@@ -522,5 +501,5 @@ export function createStructuredLayoutTool(engine: SkyNoteEngine): CanvasAITool 
         totalCount: allTempRefs.length
       };
     }
-  };
+  });
 }

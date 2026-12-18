@@ -44,7 +44,7 @@ const client = new AIAgentClient({
           {
             id: 'note-1',
             name: 'create_nodes_and_connectors',
-            argumentsJson: JSON.stringify({ nodes: [{ nodeType: 'sticky', text: '今天的想法' }] })
+            argumentsJson: JSON.stringify({ nodes: [{ node_type: 'sticky', text: '今天的想法' }] })
           }
         ]
       };

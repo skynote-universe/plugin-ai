@@ -1,3 +1,4 @@
+import type { AINodeDescriptor } from '../protocol/node-registry';
 import type { CanvasAITool } from '../types';
 export interface AIPromptModule {
   readonly id: string;
@@ -9,6 +10,7 @@ export interface AICapability {
   readonly id: string;
   readonly name: string;
   readonly tools: readonly CanvasAITool[];
+  readonly nodes?: readonly AINodeDescriptor[];
   readonly prompts?: readonly AIPromptModule[];
 }
 export interface AIPromptRunContext {

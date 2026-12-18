@@ -241,24 +241,50 @@ describe('AIAgentClient 无头智能体循环客户端', () => {
     expect(saved.messages.some((m) => m.role === 'assistant' && m.stopped === true)).toBe(true);
   });
 
-  it('同类工具连续 2 次非法参数失败后触发熔断，不提交半成品计划', async () => {
+  it('同类工具连续 3 次非法参数失败后触发软熔断，禁用该工具并允许模型体面收尾且不提交半成品', async () => {
+    const seenToolCounts: number[] = [];
     const provider = new ScriptedProvider([
-      () => ({
-        text: '',
-        toolCalls: [{ id: 'c1', name: 'create_nodes_and_connectors', argumentsJson: '{"nodes":[]}' }],
-        finishReason: 'tool_calls'
-      }),
-      () => ({
-        text: '',
-        toolCalls: [{ id: 'c2', name: 'create_nodes_and_connectors', argumentsJson: '{"nodes":[]}' }],
-        finishReason: 'tool_calls'
-      })
+      (req) => {
+        seenToolCounts.push(req.tools.length);
+        return {
+          text: '',
+          toolCalls: [{ id: 'c1', name: 'create_nodes_and_connectors', argumentsJson: '{"nodes":[]}' }],
+          finishReason: 'tool_calls'
+        };
+      },
+      (req) => {
+        seenToolCounts.push(req.tools.length);
+        return {
+          text: '',
+          toolCalls: [{ id: 'c2', name: 'create_nodes_and_connectors', argumentsJson: '{"nodes":[]}' }],
+          finishReason: 'tool_calls'
+        };
+      },
+      (req) => {
+        seenToolCounts.push(req.tools.length);
+        return {
+          text: '',
+          toolCalls: [{ id: 'c3', name: 'create_nodes_and_connectors', argumentsJson: '{"nodes":[]}' }],
+          finishReason: 'tool_calls'
+        };
+      },
+      (req) => {
+        seenToolCounts.push(req.tools.length);
+        expect(req.tools.some((t) => t.name === 'create_nodes_and_connectors')).toBe(false);
+        expect(req.messages.at(-1)?.content).toContain('本轮已禁用该工具');
+        return {
+          text: '创建工具参数持续有误，暂未修改画布。',
+          toolCalls: [],
+          finishReason: 'stop'
+        };
+      }
     ]);
 
     const { client } = createHarness(provider);
     const outcome = await client.send('测试连续失败');
-    expect(outcome.status).toBe('error');
-    expect(outcome.error?.code).toBe('tool_failed');
+    expect(outcome.status).toBe('completed');
+    expect(outcome.appliedNodeIds.length).toBe(0);
+    expect(seenToolCounts[3]).toBe(seenToolCounts[0]! - 1);
   });
 
   it('手动与高水位上下文压缩：保留 UI 原始消息，模型请求从检查点摘要起拼装', async () => {

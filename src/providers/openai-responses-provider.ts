@@ -12,7 +12,7 @@ import type {
   AIProviderResponse,
   AIToolCall,
   AIUsage
-} from './types';
+} from '../types';
 
 export type OpenAIResponsesProviderOptions = OpenAICompatibleProviderOptions;
 

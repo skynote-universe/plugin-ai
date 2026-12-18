@@ -1,4 +1,4 @@
-import type { AISessionMessage } from './types';
+import type { AISessionMessage } from '../types';
 
 // 已完成的调用必须与回执相邻，停止时的下一段文本单独成条。
 export function finishTranscript(

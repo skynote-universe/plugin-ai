@@ -1,3 +1,8 @@
+import {
+  buildNodeCatalogPrompt,
+  createNodeTypeSpecTool,
+  type AINodeDescriptor
+} from '../protocol/node-registry';
 import type { CanvasAITool } from '../types';
 import { builtinModules } from './defaults';
 import type {
@@ -11,6 +16,7 @@ import type {
 
 export interface AIPromptBuilderOptions {
   readonly tools?: readonly CanvasAITool[];
+  readonly nodes?: readonly AINodeDescriptor[];
   readonly capabilities?: readonly AICapability[];
   readonly liveCommit?: boolean;
 }
@@ -23,29 +29,53 @@ function checkId(ids: Set<string>, id: string, kind: string) {
 export function resolveAICapabilities(options: AIPromptBuilderOptions) {
   const capabilities = new Set<string>();
   const tools = [...(options.tools ?? [])];
+  const nodeMap = new Map<string, AINodeDescriptor>();
+  for (const node of options.nodes ?? []) {
+    if (node.nodeType.trim()) nodeMap.set(node.nodeType.trim(), node);
+  }
   const custom: AIResolvedPromptModule[] = [];
   for (const cap of options.capabilities ?? []) {
     checkId(capabilities, cap.id, 'AI 能力 ID');
     tools.push(...cap.tools);
+    for (const node of cap.nodes ?? []) {
+      if (node.nodeType.trim()) nodeMap.set(node.nodeType.trim(), node);
+    }
     for (const mod of cap.prompts ?? []) {
       if (typeof mod.content !== 'string' || !Number.isFinite(mod.order ?? 0))
         throw new Error('无效提示词模块 ' + mod.id);
       custom.push({ ...mod, source: 'capability', capabilityId: cap.id, enabled: true });
     }
   }
+  const resolvedNodes = Object.freeze([...nodeMap.values()].sort((a, b) => compare(a.nodeType, b.nodeType)));
   const names = new Set<string>();
   for (const tool of tools) checkId(names, tool.name, 'AI 工具名');
+  if (resolvedNodes.length > 0 && !names.has('get_node_type_spec')) {
+    const specTool = createNodeTypeSpecTool(() => resolvedNodes);
+    tools.push(specTool);
+    names.add(specTool.name);
+  }
   custom.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || compare(a.id, b.id));
   const modules: AIResolvedPromptModule[] = builtinModules(names, !!options.liveCommit).map((m) => ({
     ...m,
     source: 'builtin',
     enabled: true
   }));
+  if (resolvedNodes.length > 0) {
+    modules.push({
+      id: 'canvas.nodeCatalog',
+      version: '1',
+      content: buildNodeCatalogPrompt(resolvedNodes),
+      source: 'builtin',
+      enabled: true
+    });
+  }
   modules.push(...custom);
   const ids = new Set(['business.prepend', 'business.append', 'business.replace', 'identity']);
   for (const mod of modules) checkId(ids, mod.id, '提示词模块 ID');
   return {
     tools,
+    nodes: resolvedNodes,
+    nodeMap: nodeMap as ReadonlyMap<string, AINodeDescriptor>,
     modules,
     capabilities: Object.freeze([...capabilities].sort()),
     toolNames: Object.freeze([...names].sort())

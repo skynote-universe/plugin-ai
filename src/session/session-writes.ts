@@ -1,5 +1,5 @@
-import { waitForResult } from './run-timeout';
-import type { AISession, AISessionMessage, AISessionStore, AIFileData, AIUsage } from './types';
+import { waitForResult } from '../runtime/run-timeout';
+import type { AISession, AISessionMessage, AISessionStore, AIFileData, AIUsage } from '../types';
 
 interface TurnWrite {
   readonly session: AISession;

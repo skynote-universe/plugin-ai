@@ -1,5 +1,5 @@
 import type { SkyNoteEngine } from '@skynote/core';
-import type { AIToolExecutionContext } from './types';
+import type { AIToolExecutionContext } from '../types';
 
 function strings(value: unknown): string[] {
   return Array.isArray(value)
@@ -18,7 +18,7 @@ export function describeEdit(
   const targets = new Set<string>();
   let overwrite = false;
   for (const item of updates) {
-    const id = item?.[connector ? 'connectorId' : 'nodeId'];
+    const id = item?.[connector ? 'connector_id' : 'node_id'];
     if (typeof id !== 'string' || ctx.hasTempRef(id.trim())) continue;
     targets.add(id.trim());
     if (typeof item[connector ? 'label' : 'text'] === 'string' || item.locked === false) overwrite = true;
@@ -52,9 +52,9 @@ export function describeDeletion(engine: SkyNoteEngine, args: Record<string, unk
       list.push(node.id);
       children.set(node.parentId, list);
     }
-    const ids = new Set(strings(args.nodeIds));
+    const ids = new Set(strings(args.node_ids));
     for (const id of ids) for (const child of children.get(id) ?? []) ids.add(child);
-    const edges = new Set(strings(args.connectorIds));
+    const edges = new Set(strings(args.connector_ids));
     for (const edge of Object.values(connectors)) {
       if (ids.has(edge.from.nodeId ?? '') || ids.has(edge.to.nodeId ?? '')) edges.add(edge.id);
     }

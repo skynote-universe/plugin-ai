@@ -1,4 +1,4 @@
-import type { AIRunBudgets } from './types';
+import type { AIRunBudgets } from '../types';
 
 type Wait = 'model' | 'tool' | 'approval' | 'other';
 

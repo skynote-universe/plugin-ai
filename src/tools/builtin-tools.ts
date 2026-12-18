@@ -1,6 +1,8 @@
 import { type SkyNoteEngine } from '@skynote/core';
+import { createBuiltinNodeDescriptors, describeNodeInstanceConstraints } from '../protocol/node-registry';
+import type { AICapability } from '../prompts/types';
 import { createStructuredLayoutTool } from './structured-layout-tool';
-import { type AICanvasPort, type AIPlanPrecondition, type CanvasAITool } from './types';
+import { type AICanvasPort, type AIPlanPrecondition, type CanvasAITool } from '../types';
 import { MAX_SELECTION_NODES, extractNodeText } from './tool-utils';
 import { createQueryTools } from './query-tools';
 import { createNodesTool } from './create-tool';
@@ -92,7 +94,8 @@ export function createCoreCanvasPort(engine: SkyNoteEngine, documentId: string):
         if (!node) continue;
         const text = extractNodeText(node);
         const parentHint = node.parentId ? ` parent=${node.parentId}` : '';
-        lines.push(`- [${node.nodeType}] id=${node.id}${parentHint}${text ? ` text="${text}"` : ''}`);
+        const constraintHint = describeNodeInstanceConstraints(engine, node);
+        lines.push(`- [${node.nodeType}] id=${node.id}${parentHint}${constraintHint}${text ? ` text="${text}"` : ''}`);
       }
       if (lines.length === 0) return undefined;
       if (nodeIds.length > MAX_SELECTION_NODES) {
@@ -130,4 +133,14 @@ export function createCoreCanvasTools(engine: SkyNoteEngine): readonly CanvasAIT
     ...createEditTools(engine),
     createArrangeTool(engine)
   ];
+}
+
+/** 创建包含核心画布工具与基础节点语义目录的标准能力包 */
+export function createCoreCanvasCapability(engine: SkyNoteEngine): AICapability {
+  return {
+    id: 'core-canvas',
+    name: '核心画布能力',
+    tools: createCoreCanvasTools(engine),
+    nodes: createBuiltinNodeDescriptors(engine)
+  };
 }

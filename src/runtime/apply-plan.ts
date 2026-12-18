@@ -1,4 +1,4 @@
-import type { AICanvasPort, AIErrorInfo } from './types';
+import type { AICanvasPort, AIErrorInfo } from '../types';
 import type { AIPlanBuffer } from './staging';
 import type { RunTimeout } from './run-timeout';
 

@@ -1,4 +1,4 @@
-import type { AIConfirmationRequest, AIRunPhase, AIToolExecutionContext, AIToolResult, CanvasAITool } from './types';
+import type { AIConfirmationRequest, AIRunPhase, AIToolExecutionContext, AIToolResult, CanvasAITool } from '../types';
 export async function executeSingleTool(
   tool: CanvasAITool | undefined,
   toolName: string,
@@ -73,7 +73,9 @@ export async function executeSingleTool(
   try {
     ctx.signal.throwIfAborted();
     if (isCurrent && !isCurrent())
-      return { result: { status: 'conflict', summary: '操作目标已变化，请重新发起' }, rejectedByUser: true };
+      return {
+        result: { status: 'conflict', summary: '操作目标在确认期间已变化，请先重新查询最新节点状态后再发起' }
+      };
     const result = await tool.execute(
       args,
       !isCurrent

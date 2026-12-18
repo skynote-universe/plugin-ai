@@ -4,6 +4,7 @@
  */
 
 import type { Point, RectBounds } from '@skynote/core';
+import type { AINodeDescriptor } from './protocol/node-registry';
 
 export const AI_PLUGIN_ID = '@skynote/plugin-ai';
 
@@ -195,6 +196,8 @@ export interface AIToolExecutionContext {
   readonly signal: AbortSignal;
   /** 冻结发送时的选区节点 ID 列表 */
   readonly frozenSelectionIds: readonly string[];
+  /** 已注册节点语义描述符映射（供查询工具输出特有状态与非常规布局约束） */
+  readonly nodeDescriptors?: ReadonlyMap<string, AINodeDescriptor>;
   /** 暂存一条写操作，待本轮结束后统一复核并经同步 document.batch() 提交 */
   stageOperation(
     op: Omit<AIStagedOperation, 'id'>
@@ -452,6 +455,8 @@ export interface AIRunBudgets {
   readonly toolIdleTimeoutMs: number;
   /** 会话补写单独限时，默认 15 秒。 */
   readonly persistenceTimeoutMs?: number;
-  /** 同一工具连续失败熔断阈值，默认 2 */
+  /** 同一工具连续失败软熔断阈值，默认 3 */
   readonly maxConsecutiveToolFailures: number;
+  /** 单轮可自愈画布冲突最大重试次数，默认 2 */
+  readonly maxConflictRetries?: number;
 }

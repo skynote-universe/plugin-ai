@@ -3,7 +3,7 @@
  * @description 平台中立的内存会话存储实现（供测试与无持久化宿主使用）
  */
 
-import type { AIFileData, AIMessagePage, AISession, AISessionMessage, AISessionStore } from './types';
+import type { AIFileData, AIMessagePage, AISession, AISessionMessage, AISessionStore } from '../types';
 
 export class MemoryAISessionStore implements AISessionStore {
   private readonly sessions = new Map<string, AISession>();

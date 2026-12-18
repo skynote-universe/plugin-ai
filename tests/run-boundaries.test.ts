@@ -183,13 +183,18 @@ const draw: CanvasAITool = {
 };
 const stream = '{"origin":{"x":1,"y":2},"steps":[{"a":1}]}';
 it.each([
-  ['{"origin":{"x":4,"y":2},"steps":[{"a":1}]}', 'error'],
-  ['{"origin":{"y":2,"x":1},"steps":[{"a":1}]}', 'completed'],
-  ['{"origin":{"x":1,"y":2},"steps":[{"a":1}],"gap":99}', 'error']
-])('核对流式参数 %s', async (args, status) => {
+  ['{"origin":{"x":4,"y":2},"steps":[{"a":1}]}', 'conflict'],
+  ['{"origin":{"y":2,"x":1},"steps":[{"a":1}]}', 'ok'],
+  ['{"origin":{"x":1,"y":2},"steps":[{"a":1}],"gap":99}', 'conflict']
+])('核对流式参数 %s', async (args, toolStatus) => {
   const a = agent({ liveCommit: true, tools: [draw], provider: singleCall(draw, args, stream) });
+  const statuses: string[] = [];
+  a.subscribe((e) => {
+    if (e.type === 'tool:result') statuses.push(e.result.status);
+  });
   const result = await a.send('画图');
-  expect(result.status).toBe(status);
+  expect(result.status).toBe('completed');
+  expect(statuses).toEqual([toolStatus]);
   expect(result.appliedNodeIds).toEqual(['node']);
 });
 

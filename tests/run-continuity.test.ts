@@ -10,7 +10,7 @@ import {
   type AIProviderResponse,
   type AIProviderRequest
 } from '../src';
-import { StreamArrayReader } from '../src/partial-json-stream';
+import { StreamArrayReader } from '../src/runtime/partial-json-stream';
 
 const done: AIProviderResponse = { text: '完成', finishReason: 'stop', toolCalls: [] };
 const call = { id: 'r', name: 'read', argumentsJson: '{}' };
@@ -131,7 +131,7 @@ it('逐字符和整包解析一致，跳过同名嵌套数组、转义引号及�
 });
 
 it('增量估算与整包估算一致，临时视觉附件仅计入本次', async () => {
-  const { measureContext, estimateMeasuredTokens } = await import('../src/context');
+  const { measureContext, estimateMeasuredTokens } = await import('../src/session/context');
   const prefix = [{ role: 'system' as const, content: '画布系统提示词' }];
   const tools = [{ name: 'read', description: '读取', inputSchema: { type: 'object' } }];
   const tail = [

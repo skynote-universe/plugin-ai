@@ -22,20 +22,20 @@ function shape(
   return {
     ref,
     text,
-    nodeType: 'shape',
+    node_type: 'shape',
     geometry,
     tone,
     x: x - width / 2,
     y: y - height / 2,
     width,
     height,
-    strokeWidth: 1.5,
+    stroke_width: 1.5,
     radius: geometry === 'rectangle' ? 12 : 0
   };
 }
 
 function link(from: string, to: string, label?: string) {
-  return { from, to, label, connectorType: 'straight', strokeWidth: 1.5 };
+  return { from, to, label, connector_type: 'straight', stroke_width: 1.5 };
 }
 
 export const editPrompt = '把等待评审改成评审通过，标为绿色。';
@@ -94,8 +94,8 @@ export function offlineProvider(engine: SkyNoteEngine, scene: keyof typeof demos
         );
       if (update && !target) return { text: '未找到待评审的节点。', finishReason: 'stop', toolCalls: [] };
       const args = target
-        ? { updates: [{ nodeId: target.id, text: '评审通过', tone: 'success' }] }
-        : { coordinateMode: 'world', nodes: plan.nodes, connectors: plan.connectors };
+        ? { updates: [{ node_id: target.id, text: '评审通过', tone: 'success' }] }
+        : { coordinate_mode: 'world', nodes: plan.nodes, connectors: plan.connectors };
       return {
         text: '',
         finishReason: 'tool_calls',

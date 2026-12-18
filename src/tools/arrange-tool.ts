@@ -1,14 +1,44 @@
 import { type NodeEntity, type SkyNoteEngine } from '@skynote/core';
-import { type AIPlanPrecondition, type CanvasAITool } from './types';
+import { defineAITool } from '../protocol/define-tool';
+import { type AIPlanPrecondition, type CanvasAITool } from '../types';
 import { canNodeAcceptChildren, readOptionalNumber, readOptionalString } from './tool-utils';
+
+const GEOMETRIC_ARRANGE_ACTIONS = new Set([
+  'align-left',
+  'align-center-x',
+  'align-right',
+  'align-top',
+  'align-center-y',
+  'align-bottom',
+  'distribute-x',
+  'distribute-y',
+  'row',
+  'column',
+  'grid'
+]);
+
+function hasLayoutAncestor(engine: SkyNoteEngine, nodeId: string): boolean {
+  const nodes = engine.documentStore.getView().content.nodes;
+  let cursor = nodes[nodeId]?.parentId;
+  const visited = new Set<string>([nodeId]);
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const parent = nodes[cursor];
+    if (!parent) break;
+    if (parent.layout?.type) return true;
+    cursor = parent.parentId;
+  }
+  return false;
+}
 
 export function createArrangeTool(engine: SkyNoteEngine): CanvasAITool {
   const store = engine.documentStore;
-  const arrangeNodesTool: CanvasAITool = {
+
+  return defineAITool({
     name: 'arrange_nodes',
     describeConfirmation(args, ctx) {
-      const targetIds = Array.isArray(args.nodeIds)
-        ? args.nodeIds
+      const targetIds = Array.isArray(args.node_ids)
+        ? args.node_ids
             .map(String)
             .map((id) => id.trim())
             .filter((id) => !ctx.hasTempRef(id))
@@ -21,59 +51,50 @@ export function createArrangeTool(engine: SkyNoteEngine): CanvasAITool {
       };
     },
     description:
-      '对指定节点执行确定性排版与容器整理：对齐、等距分布、横排/竖排/网格重排、组合/解组、包裹进新画框 (wrap-frame) 或移入指定容器 (reparent)。',
+      '对指定节点执行确定性排版与容器整理：对齐、等距分布（distribute-x/y 至少需要 3 个自由节点）、横排/竖排/网格重排、组合/解组、包裹进新画框 (wrap-frame) 或移入指定容器 (reparent)。',
     readOnly: false,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: {
-          type: 'string',
-          enum: [
-            'align-left',
-            'align-center-x',
-            'align-right',
-            'align-top',
-            'align-center-y',
-            'align-bottom',
-            'distribute-x',
-            'distribute-y',
-            'row',
-            'column',
-            'grid',
-            'group',
-            'ungroup',
-            'wrap-frame',
-            'reparent'
-          ],
-          description: '排版或容器整理动作'
-        },
-        nodeIds: {
-          type: 'array',
-          items: { type: 'string' },
-          description: '待整理节点 ID 列表（可引用真实 ID 或本轮临时引用）'
-        },
-        gap: { type: 'number', description: 'row/column/grid 排布时的间距（默认 36）' },
-        columns: { type: 'number', description: 'grid 排布时的列数（可选，默认自动开方）' },
-        frameTitle: { type: 'string', description: 'action="wrap-frame" 时新画框的标题' },
-        parentId: { type: 'string', description: 'action="reparent" 时的目标父容器 ID（省略表示移回根画布）' }
+    params: {
+      action: {
+        type: 'string',
+        required: true,
+        enum: [
+          'align-left',
+          'align-center-x',
+          'align-right',
+          'align-top',
+          'align-center-y',
+          'align-bottom',
+          'distribute-x',
+          'distribute-y',
+          'row',
+          'column',
+          'grid',
+          'group',
+          'ungroup',
+          'wrap-frame',
+          'reparent'
+        ],
+        description: '排版或容器整理动作'
       },
-      required: ['action', 'nodeIds'],
-      additionalProperties: false
-    },
-    validate(args) {
-      if (!args || typeof args !== 'object') return { ok: false, reason: '参数必须为对象' };
-      const { action, nodeIds } = args as { action?: unknown; nodeIds?: unknown };
-      if (typeof action !== 'string' || !action.trim()) return { ok: false, reason: 'action 不能为空' };
-      if (!Array.isArray(nodeIds) || nodeIds.length === 0) return { ok: false, reason: 'nodeIds 必须为非空数组' };
-      return { ok: true };
+      node_ids: {
+        type: 'array',
+        required: true,
+        minItems: 1,
+        items: { type: 'string', minLength: 1 },
+        description: '待整理节点 ID 列表（可引用真实 ID 或本轮临时引用）'
+      },
+      gap: { type: 'number', minimum: 8, maximum: 200, description: 'row/column/grid 排布时的间距（默认 36）' },
+      columns: { type: 'integer', minimum: 1, description: 'grid 排布时的列数（可选，默认自动开方）' },
+      frame_title: { type: 'string', description: 'action="wrap-frame" 时新画框的标题' },
+      parent_id: { type: 'string', description: 'action="reparent" 时的目标父容器 ID（省略表示移回根画布）' }
     },
     async execute(args, ctx) {
       const action = String(args.action).trim();
-      const rawNodeIds = (args.nodeIds as unknown[]).map((v) => String(v ?? '').trim()).filter(Boolean);
+      const rawNodeIds = (args.node_ids as unknown[]).map((v) => String(v ?? '').trim()).filter(Boolean);
       const gap = Math.max(8, Math.min(200, readOptionalNumber(args.gap) ?? 36));
       const columns = readOptionalNumber(args.columns);
-      const frameTitle = readOptionalString(args.frameTitle) ?? '分组画框';
-      const rawParentId = readOptionalString(args.parentId);
+      const frameTitle = readOptionalString(args.frame_title) ?? '分组画框';
+      const rawParentId = readOptionalString(args.parent_id);
 
       if (action === 'reparent' && rawParentId && !ctx.hasTempRef(rawParentId)) {
         const existingParent = store.getView().content.nodes[rawParentId];
@@ -85,6 +106,15 @@ export function createArrangeTool(engine: SkyNoteEngine): CanvasAITool {
             status: 'invalid_args',
             summary: `节点 ${rawParentId} (${existingParent.nodeType}) 不是容器节点，不支持将其他节点移入其中；请使用 frame 或 wrap-frame。`
           };
+        }
+      }
+
+      const managedSkipped: string[] = [];
+      if (GEOMETRIC_ARRANGE_ACTIONS.has(action)) {
+        for (const id of rawNodeIds) {
+          if (!ctx.hasTempRef(id) && hasLayoutAncestor(engine, id)) {
+            managedSkipped.push(id);
+          }
         }
       }
 
@@ -146,28 +176,31 @@ export function createArrangeTool(engine: SkyNoteEngine): CanvasAITool {
             return resolvedIds;
           }
 
-          // 几何对齐 / 分布 / 网格排布
-          const minX = Math.min(...targets.map((n) => n.x));
-          const maxX = Math.max(...targets.map((n) => n.x + n.width));
+          // 几何对齐 / 分布 / 网格排布（跳过受父级派生布局控制的节点）
+          const freeTargets = targets.filter((n) => !hasLayoutAncestor(engine, n.id));
+          if (freeTargets.length === 0) return [];
+
+          const minX = Math.min(...freeTargets.map((n) => n.x));
+          const maxX = Math.max(...freeTargets.map((n) => n.x + n.width));
           const midX = (minX + maxX) / 2;
-          const minY = Math.min(...targets.map((n) => n.y));
-          const maxY = Math.max(...targets.map((n) => n.y + n.height));
+          const minY = Math.min(...freeTargets.map((n) => n.y));
+          const maxY = Math.max(...freeTargets.map((n) => n.y + n.height));
           const midY = (minY + maxY) / 2;
 
           if (action === 'align-left') {
-            for (const n of targets) store.updateNode(n.id, { x: Math.round(minX) });
+            for (const n of freeTargets) store.updateNode(n.id, { x: Math.round(minX) });
           } else if (action === 'align-center-x') {
-            for (const n of targets) store.updateNode(n.id, { x: Math.round(midX - n.width / 2) });
+            for (const n of freeTargets) store.updateNode(n.id, { x: Math.round(midX - n.width / 2) });
           } else if (action === 'align-right') {
-            for (const n of targets) store.updateNode(n.id, { x: Math.round(maxX - n.width) });
+            for (const n of freeTargets) store.updateNode(n.id, { x: Math.round(maxX - n.width) });
           } else if (action === 'align-top') {
-            for (const n of targets) store.updateNode(n.id, { y: Math.round(minY) });
+            for (const n of freeTargets) store.updateNode(n.id, { y: Math.round(minY) });
           } else if (action === 'align-center-y') {
-            for (const n of targets) store.updateNode(n.id, { y: Math.round(midY - n.height / 2) });
+            for (const n of freeTargets) store.updateNode(n.id, { y: Math.round(midY - n.height / 2) });
           } else if (action === 'align-bottom') {
-            for (const n of targets) store.updateNode(n.id, { y: Math.round(maxY - n.height) });
-          } else if (action === 'distribute-x' && targets.length >= 3) {
-            const sorted = [...targets].sort((a, b) => a.x - b.x);
+            for (const n of freeTargets) store.updateNode(n.id, { y: Math.round(maxY - n.height) });
+          } else if (action === 'distribute-x' && freeTargets.length >= 3) {
+            const sorted = [...freeTargets].sort((a, b) => a.x - b.x);
             const totalW = sorted.reduce((s, n) => s + n.width, 0);
             const span = sorted[sorted.length - 1]!.x + sorted[sorted.length - 1]!.width - sorted[0]!.x;
             const space = Math.max(8, (span - totalW) / (sorted.length - 1));
@@ -176,8 +209,8 @@ export function createArrangeTool(engine: SkyNoteEngine): CanvasAITool {
               store.updateNode(n.id, { x: Math.round(cursor) });
               cursor += n.width + space;
             }
-          } else if (action === 'distribute-y' && targets.length >= 3) {
-            const sorted = [...targets].sort((a, b) => a.y - b.y);
+          } else if (action === 'distribute-y' && freeTargets.length >= 3) {
+            const sorted = [...freeTargets].sort((a, b) => a.y - b.y);
             const totalH = sorted.reduce((s, n) => s + n.height, 0);
             const span = sorted[sorted.length - 1]!.y + sorted[sorted.length - 1]!.height - sorted[0]!.y;
             const space = Math.max(8, (span - totalH) / (sorted.length - 1));
@@ -188,21 +221,21 @@ export function createArrangeTool(engine: SkyNoteEngine): CanvasAITool {
             }
           } else if (action === 'row') {
             let cursor = minX;
-            for (const n of targets) {
+            for (const n of freeTargets) {
               store.updateNode(n.id, { x: Math.round(cursor), y: Math.round(minY) });
               cursor += n.width + gap;
             }
           } else if (action === 'column') {
             let cursor = minY;
-            for (const n of targets) {
+            for (const n of freeTargets) {
               store.updateNode(n.id, { x: Math.round(minX), y: Math.round(cursor) });
               cursor += n.height + gap;
             }
           } else if (action === 'grid') {
-            const cols = Math.max(1, columns ? Math.floor(columns) : Math.ceil(Math.sqrt(targets.length)));
-            const cellW = Math.max(...targets.map((n) => n.width)) + gap;
-            const cellH = Math.max(...targets.map((n) => n.height)) + gap;
-            targets.forEach((n, idx) => {
+            const cols = Math.max(1, columns ? Math.floor(columns) : Math.ceil(Math.sqrt(freeTargets.length)));
+            const cellW = Math.max(...freeTargets.map((n) => n.width)) + gap;
+            const cellH = Math.max(...freeTargets.map((n) => n.height)) + gap;
+            freeTargets.forEach((n, idx) => {
               const col = idx % cols;
               const row = Math.floor(idx / cols);
               store.updateNode(n.id, {
@@ -212,19 +245,21 @@ export function createArrangeTool(engine: SkyNoteEngine): CanvasAITool {
             });
           }
 
-          return resolvedIds;
+          return freeTargets.map((n) => n.id);
         }
       });
 
       if (!staged.ok) return { status: 'limit_exceeded', summary: staged.reason };
+      const layoutNote =
+        managedSkipped.length > 0
+          ? `\n注意：${managedSkipped.join(', ')} 受自动布局或派生布局控制，已跳过自由坐标重排（如需自由定位请先使用 reparent 移出容器或调用对应布局专用工具）。`
+          : '';
       return {
         status: 'ok',
-        summary: `已暂存对 ${rawNodeIds.length} 个节点执行「${action}」整理操作。`,
+        summary: `已暂存对 ${rawNodeIds.length} 个节点执行「${action}」整理操作。${layoutNote}`,
         nodeRefs: frameTempRef ? [frameTempRef] : rawNodeIds,
         totalCount: rawNodeIds.length
       };
     }
-  };
-
-  return arrangeNodesTool;
+  });
 }

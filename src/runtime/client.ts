@@ -3,12 +3,12 @@
  * @description AIAgentClient 无头智能体循环客户端：管理会话、前缀稳定拼装、高水位压缩、工具循环、确认挂起与安全提交/撤销
  */
 
-import { compileSystemPrompt, resolveAICapabilities, type AIPromptBuilderOptions } from './prompts/builder';
-import type { AISystemPrompt, AIPromptInspection, AIRuntimeContextProvider } from './prompts/types';
-import { SessionWrites, addUsage } from './session-writes';
+import { compileSystemPrompt, resolveAICapabilities, type AIPromptBuilderOptions } from '../prompts/builder';
+import type { AISystemPrompt, AIPromptInspection, AIRuntimeContextProvider } from '../prompts/types';
+import { SessionWrites, addUsage } from '../session/session-writes';
 import { RunTimeout, waitForResult } from './run-timeout';
 import { executeSingleTool } from './tool-executor';
-import { loadActiveHistory, summarizeHistory } from './history';
+import { loadActiveHistory, summarizeHistory } from '../session/history';
 import { finishTranscript } from './run-recorder';
 import { DrawingQueue } from './drawing-queue';
 import { applyDeferredPlan } from './apply-plan';
@@ -20,8 +20,8 @@ import {
   formatToolResultForModel,
   sortToolDescriptors,
   splitMessagesForCompaction
-} from './context';
-import { AIProviderError } from './openai-provider';
+} from '../session/context';
+import { AIProviderError } from '../providers/openai-provider';
 import { AIPlanBuffer } from './staging';
 import type {
   AIAgentEvent,
@@ -43,7 +43,7 @@ import type {
   AIToolResult,
   AIUsage,
   CanvasAITool
-} from './types';
+} from '../types';
 
 export interface AIAgentClientOptions extends AIPromptBuilderOptions {
   readonly canvas: AICanvasPort;
@@ -80,7 +80,8 @@ const DEFAULT_BUDGETS: AIRunBudgets = {
   maxRunDurationMs: 600_000,
   modelIdleTimeoutMs: 120_000,
   toolIdleTimeoutMs: 60_000,
-  maxConsecutiveToolFailures: 2
+  maxConsecutiveToolFailures: 3,
+  maxConflictRetries: 2
 };
 
 interface PendingConfirmation {
@@ -456,6 +457,9 @@ export class AIAgentClient {
       });
     }
     const consecutiveFailures = new Map<string, number>();
+    const disabledTools = new Set<string>();
+    let conflictRetries = 0;
+    const maxConflictRetries = this.budgets.maxConflictRetries ?? 2;
 
     let turnUsage: AIUsage | undefined;
     let lastAssistantText = '';
@@ -650,7 +654,7 @@ export class AIAgentClient {
                 }
               },
               messages: modelMessages,
-              tools: this.sortedDescriptors,
+              tools: this.sortedDescriptors.filter((t) => !disabledTools.has(t.name)),
               signal: controller.signal,
               onDelta: (delta) => {
                 if (controller.signal.aborted || this.activeRunId !== runId) return;
@@ -704,11 +708,31 @@ export class AIAgentClient {
             runError = { code: 'budget_exceeded', message: '模型输出被截断，已取消待提交操作', retryable: true };
             break;
           }
-          streamPlan.verify(response);
-          await queue.drain();
+          let streamDrainError: string | undefined;
+          try {
+            await queue.drain();
+          } catch (error) {
+            streamDrainError = error instanceof Error ? error.message : '流式绘制步骤失败';
+          }
           if (controller.signal.aborted || this.activeRunId !== runId) {
             abortedOrFailed = true;
             break;
+          }
+          const streamVerify = streamDrainError ? { ok: true as const } : streamPlan.verify(response);
+          let streamMismatch:
+            | { readonly callId: string; readonly reason: string; readonly status: 'conflict' | 'error' }
+            | undefined;
+          if (streamDrainError && streamPlan.callId) {
+            streamMismatch = { callId: streamPlan.callId, reason: streamDrainError, status: 'error' };
+          } else if (!streamVerify.ok) {
+            if (!streamVerify.hasEmitted) {
+              // 尚未落盘任何节点，静默清理流式预绘状态，交由后续正常 execute() 使用完整参数执行
+              const prevTool = streams.get(streamVerify.callId);
+              streams.delete(streamVerify.callId);
+              if (prevTool?.clearStream) runSideEffect(() => prevTool.clearStream!(streamVerify.callId));
+            } else {
+              streamMismatch = { callId: streamVerify.callId, reason: streamVerify.reason, status: 'conflict' };
+            }
           }
           if (response.usage) {
             turnUsage = addUsage(turnUsage, response.usage);
@@ -758,6 +782,7 @@ export class AIAgentClient {
             runId,
             signal: controller.signal,
             frozenSelectionIds,
+            nodeDescriptors: this.resolved.nodeMap,
             stageOperation: (op) => planBuffer.stage(op),
             getStagedOperations: () => planBuffer.getSummary(),
             hasTempRef: (ref) => planBuffer.hasTempRef(ref),
@@ -791,24 +816,57 @@ export class AIAgentClient {
                 : {}),
               toolCallId: call.id
             };
-            const toolResult = await waitForResult(controller.signal, () =>
-              executeSingleTool(
-                tool,
-                call.name,
-                call.argumentsJson,
-                callToolCtx,
-                approvalMode,
-                runId,
-                this.budgets.maxToolArgsChars,
-                this.idFactory,
-                (request) =>
-                  new Promise<boolean>((resolve) => {
-                    this.pendingConfirmation = { request, resolve };
-                    emit({ type: 'confirm:required', runId, sessionId, confirmation: request });
-                  }),
-                setPhase
-              )
-            );
+
+            let toolResult: { readonly result: AIToolResult; readonly rejectedByUser?: boolean };
+            if (disabledTools.has(call.name)) {
+              // 模型无视已禁用提示强行重复调用同一熔断工具，直接硬停防死循环
+              abortedOrFailed = true;
+              runError = {
+                code: 'tool_failed',
+                message: `工具 ${call.name} 已因连续失败被本轮禁用，但模型仍重复调用`,
+                retryable: true
+              };
+              loopTerminated = true;
+              break;
+            } else if (streamMismatch && streamMismatch.callId === call.id) {
+              const emittedIds = [...new Set(streamedNodeIdsByCall.get(call.id) ?? [])];
+              const desc = emittedIds.length ? this.canvas.describeNodes?.(emittedIds) : undefined;
+              const prevTool = streams.get(call.id);
+              streams.delete(call.id);
+              streamedNodeIdsByCall.delete(call.id);
+              if (prevTool?.clearStream) runSideEffect(() => prevTool.clearStream!(call.id));
+              toolResult = {
+                result: {
+                  status: streamMismatch.status,
+                  summary:
+                    (streamMismatch.status === 'error'
+                      ? `流式绘制执行中断（${streamMismatch.reason}），已保留此前落盘的 ${emittedIds.length} 个节点。`
+                      : `流式预绘与最终参数存在差异（${streamMismatch.reason}），已保留此前落盘的 ${emittedIds.length} 个节点并跳过重复创建。`) +
+                    (desc ? '\n已落盘的真实节点：\n' + desc : '') +
+                    '\n请基于已落盘节点修正参数或继续补齐剩余部分。',
+                  nodeRefs: emittedIds
+                }
+              };
+            } else {
+              toolResult = await waitForResult(controller.signal, () =>
+                executeSingleTool(
+                  tool,
+                  call.name,
+                  call.argumentsJson,
+                  callToolCtx,
+                  approvalMode,
+                  runId,
+                  this.budgets.maxToolArgsChars,
+                  this.idFactory,
+                  (request) =>
+                    new Promise<boolean>((resolve) => {
+                      this.pendingConfirmation = { request, resolve };
+                      emit({ type: 'confirm:required', runId, sessionId, confirmation: request });
+                    }),
+                  setPhase
+                )
+              );
+            }
             deadline.progress();
 
             if (controller.signal.aborted || this.activeRunId !== runId) {
@@ -837,10 +895,41 @@ export class AIAgentClient {
                     };
                   }
                 } else if (streamedNodeIdsByCall.has(call.id)) {
-                  effectiveResult = { status: 'conflict', summary: effectiveResult.summary };
+                  const ids = [...new Set(streamedNodeIdsByCall.get(call.id) ?? [])];
+                  const desc = ids.length ? this.canvas.describeNodes?.(ids) : undefined;
+                  effectiveResult = {
+                    status: 'error',
+                    summary:
+                      effectiveResult.summary +
+                      (desc ? '\n此前已落盘的真实节点：\n' + desc : ''),
+                    nodeRefs: ids
+                  };
                 }
               } catch (error) {
-                effectiveResult = { status: 'conflict', summary: error instanceof Error ? error.message : '绘制失败' };
+                const reason = error instanceof Error ? error.message : '绘制失败';
+                const ids = [...new Set(streamedNodeIdsByCall.get(call.id) ?? [])];
+                const desc = ids.length ? this.canvas.describeNodes?.(ids) : undefined;
+                if (!this.canvas.isEditable()) {
+                  effectiveResult = { status: 'conflict', summary: reason, ...(ids.length ? { nodeRefs: ids } : {}) };
+                } else if (reason.includes('超出本轮节点限额')) {
+                  effectiveResult = {
+                    status: 'limit_exceeded',
+                    summary:
+                      reason +
+                      (desc ? '\n已提交的真实节点：\n' + desc : '') +
+                      '\n请停止继续创建节点，并向用户简洁总结已完成的内容。',
+                    ...(ids.length ? { nodeRefs: ids } : {})
+                  };
+                } else {
+                  effectiveResult = {
+                    status: 'error',
+                    summary:
+                      reason +
+                      (desc ? '\n此前已提交的真实节点：\n' + desc : '') +
+                      '\n可基于已提交的真实节点修正参数或继续补全。',
+                    ...(ids.length ? { nodeRefs: ids } : {})
+                  };
+                }
               } finally {
                 planBuffer.clear();
                 streamedNodeIdsByCall.delete(call.id);
@@ -906,10 +995,22 @@ export class AIAgentClient {
             }
 
             if (effectiveResult.status === 'conflict') {
-              abortedOrFailed = true;
-              runError = { code: 'canvas_conflict', message: effectiveResult.summary, retryable: true };
-              loopTerminated = true;
-              break;
+              conflictRetries += 1;
+              if (!this.canvas.isEditable() || conflictRetries > maxConflictRetries) {
+                abortedOrFailed = true;
+                runError = { code: 'canvas_conflict', message: effectiveResult.summary, retryable: true };
+                loopTerminated = true;
+                break;
+              }
+              // 可自愈画布冲突：在模型上下文中补充重试指引，让模型重新核对后再继续
+              turnMessages[turnMessages.length - 1] = {
+                role: 'tool',
+                toolCallId: call.id,
+                content:
+                  serialized +
+                  '\n[系统提示：检测到画布状态变化或冲突，请先调用查询工具核对最新节点状态后再调整操作。]'
+              };
+              continue;
             }
             if (toolResult.rejectedByUser) {
               confirmationRejected = true;
@@ -923,14 +1024,15 @@ export class AIAgentClient {
               const count = (consecutiveFailures.get(call.name) ?? 0) + 1;
               consecutiveFailures.set(call.name, count);
               if (count >= this.budgets.maxConsecutiveToolFailures) {
-                abortedOrFailed = true;
-                runError = {
-                  code: 'tool_failed',
-                  message: `工具 ${call.name} 连续失败 ${count} 次：${effectiveResult.summary}`,
-                  retryable: true
+                // 软熔断：本轮禁用该工具并提示模型改用其他工具或直接向用户说明原因
+                disabledTools.add(call.name);
+                turnMessages[turnMessages.length - 1] = {
+                  role: 'tool',
+                  toolCallId: call.id,
+                  content:
+                    serialized +
+                    `\n[系统提示：工具 ${call.name} 连续失败 ${count} 次，本轮已禁用该工具。请改用其他可用工具完成任务，或直接向用户说明受阻原因并总结已完成部分。]`
                 };
-                loopTerminated = true;
-                break;
               }
             }
           }

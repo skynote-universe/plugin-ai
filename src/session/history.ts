@@ -1,8 +1,8 @@
 import { buildCompactionPromptMessages, estimateTokens } from './context';
-import type { AICompactionCheckpoint, AIProvider } from './types';
-import type { RunTimeout } from './run-timeout';
-import type { AISession, AISessionMessage, AISessionStore } from './types';
-import { waitForResult } from './run-timeout';
+import type { AICompactionCheckpoint, AIProvider } from '../types';
+import type { RunTimeout } from '../runtime/run-timeout';
+import type { AISession, AISessionMessage, AISessionStore } from '../types';
+import { waitForResult } from '../runtime/run-timeout';
 
 // 数据库存储按消息分页，分页边界不一定是完整轮次。只在检查点处截断。
 export async function loadActiveHistory(store: AISessionStore, session: AISession, signal: AbortSignal) {
